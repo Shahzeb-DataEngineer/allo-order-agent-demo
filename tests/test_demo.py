@@ -1,7 +1,7 @@
 """Tests for the ALLO demo. Run: python -m pytest -v"""
 import pytest
 
-from allo_demo.agent import answer, parse_intent, transcript_to_structured
+from allo_demo.agent import answer, export_transcript, parse_intent, transcript_to_structured
 from allo_demo.db import format_ts, init_db, parse_ts, utc_now_iso
 from allo_demo.tools import (
     ToolError,
@@ -119,6 +119,36 @@ def test_agent_order_status_answer(db):
 def test_agent_unknown_order_answer(db):
     reply = answer("where is my order ORD-9999?", db)
     assert "could not find" in reply.lower()
+
+
+def test_export_transcript_appends_jsonl(db, tmp_path):
+    import json
+
+    export_path = tmp_path / "transcript.jsonl"
+    record = export_transcript("where is my order ORD-1001?", db, export_path)
+    assert record["intent"] == "order_status"
+    assert record["order_id"] == "ORD-1001"
+    assert record["amount_sar"] is None
+    assert record["recorded_at"].endswith("Z")
+    assert "delivered" in record["outcome"]
+    lines = export_path.read_text(encoding="utf-8").strip().split("\n")
+    assert len(lines) == 1
+    stored = json.loads(lines[0])
+    assert stored["intent"] == "order_status"
+    assert stored["order_id"] == "ORD-1001"
+    assert stored["recorded_at"].endswith("Z")
+    export_transcript("where is my order ORD-1003?", db, export_path)
+    lines = export_path.read_text(encoding="utf-8").strip().split("\n")
+    assert len(lines) == 2
+    assert json.loads(lines[1])["order_id"] == "ORD-1003"
+
+
+def test_export_transcript_unknown_order_still_exports(db, tmp_path):
+    export_path = tmp_path / "transcript.jsonl"
+    record = export_transcript("where is my order ORD-9999?", db, export_path)
+    assert record["order_id"] == "ORD-9999"
+    assert "could not find" in record["outcome"].lower()
+    assert record["recorded_at"].endswith("Z")
 
 
 def test_transcript_to_structured_never_invents_order():

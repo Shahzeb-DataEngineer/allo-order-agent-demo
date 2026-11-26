@@ -23,7 +23,10 @@ This demo covers the backend side of that promise:
   check_inventory, are what a re-order or add-on flow would call.
 - Transcripts to structured data: one call line becomes one
   structured record with intent, order ID and amount, plus a
-  timestamp. See `python demo.py --structured "..."`.
+  timestamp. See `python demo.py --structured "..."`. With
+  `python demo.py --ask "..." --export transcript.jsonl` the record
+  is appended to a JSONL file, one line per call, with the outcome
+  included, so the whole call history is kept in order.
 
 ## Architecture, in text
 
@@ -74,6 +77,7 @@ python3 -m venv .venv
 .venv/bin/python demo.py --init
 .venv/bin/python demo.py --order ORD-1001
 .venv/bin/python demo.py --ask "where is my order ORD-1001?"
+.venv/bin/python demo.py --ask "where is my order ORD-1001?" --export transcript.jsonl
 .venv/bin/python demo.py --refund ORD-1001 --amount 2199 --reason "TV faulty"
 .venv/bin/python demo.py --exchange ORD-1008 --old ABAYA-NVY-L --new ABAYA-BLK-M --reason "wrong size"
 .venv/bin/python demo.py --customer CUST-01
@@ -99,9 +103,9 @@ so the out of stock exchange path can be shown.
 - `allo_demo/db.py`: SQLite schema, seed data, UTC timestamp helpers.
 - `allo_demo/tools.py`: MCP-style tool registry, 5 tools, all validation.
 - `allo_demo/agent.py`: deterministic agent core and transcript parser.
-- `tests/test_demo.py`: 15 tests, including order not found, refund
-  amount mismatch, double refund prevention, exchange out of stock
-  and timezone format.
+- `tests/test_demo.py`: 17 tests, including order not found, refund
+  amount mismatch, double refund prevention, exchange out of stock,
+  transcript export to JSONL and timezone format.
 
 ## Honest scope note
 

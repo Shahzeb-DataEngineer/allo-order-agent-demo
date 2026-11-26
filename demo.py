@@ -20,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from allo_demo.agent import answer, transcript_to_structured
+from allo_demo.agent import answer, export_transcript, transcript_to_structured
 from allo_demo.db import connect, init_db
 from allo_demo.tools import (
     ToolError,
@@ -48,6 +48,7 @@ def main():
     parser.add_argument("--new", help="new SKU for an exchange")
     parser.add_argument("--tools", action="store_true", help="list the MCP-style tools")
     parser.add_argument("--structured", help="turn one transcript line into structured data")
+    parser.add_argument("--export", help="with --ask, append the structured record to this JSONL file")
     args = parser.parse_args()
 
     if args.init:
@@ -78,7 +79,11 @@ def main():
         return 0
 
     if args.ask:
-        print(answer(args.ask, DB_PATH))
+        if args.export:
+            record = export_transcript(args.ask, DB_PATH, args.export)
+            print(record["outcome"])
+        else:
+            print(answer(args.ask, DB_PATH))
         return 0
 
     if args.structured:

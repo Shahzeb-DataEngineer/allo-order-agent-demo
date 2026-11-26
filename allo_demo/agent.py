@@ -10,7 +10,9 @@ To plug in a real LLM later, replace only parse_intent() with a call
 that returns the same (intent, order_id, amount) tuple. The tools and
 their validation do not change, so the correctness guarantees stay.
 """
+import json
 import re
+from pathlib import Path
 
 from .db import connect
 from .tools import (
@@ -140,3 +142,23 @@ def transcript_to_structured(text, db_path):
         "amount_sar": amount,
         "recorded_at": utc_now_iso(),
     }
+
+
+def export_transcript(text, db_path, export_path):
+    """Answer one message and append one structured record to a JSONL file.
+
+    Each line has intent, order_id, amount_sar, recorded_at in UTC Z,
+    and the outcome, the plain text reply the caller got. Appending, so
+    one file holds the whole call history in order. The transcript
+    itself is parsed first, then answer() runs once, so a refund is
+    never applied twice.
+    """
+    structured = transcript_to_structured(text, db_path)
+    reply = answer(text, db_path)
+    record = {**structured, "outcome": reply}
+    path = Path(export_path)
+    if str(path.parent) not in ("", "."):
+        path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record) + "\n")
+    return record
