@@ -16,7 +16,8 @@ This demo covers the backend side of that promise:
 - Order status: a caller asks where order ORD-1001 is, the agent
   looks it up and answers from the database, never from memory.
 - Refunds: a caller asks for a refund, the agent validates the order,
-  the status and the amount before approving anything.
+  the status and the amount before approving anything. Refunds and
+  exchanges are only allowed within 14 days of the order date.
 - Exchanges: a caller asks to swap an item, the agent checks stock
   for the new item first, then swaps it and updates inventory.
 - Add-ons and re-orders: the same tools, get_order_status and
@@ -62,7 +63,10 @@ work on silent data corruption:
 3. Every approved refund or exchange writes one audit log row, so
    no state change is ever silent.
 4. A failed tool call changes nothing and says why, in plain words.
-5. Every timestamp is timezone-aware UTC, stored as ISO8601 with Z,
+5. Refunds and exchanges are only allowed within 14 days of the order
+   date. After 14 days the tool refuses with a clear message and
+   writes nothing.
+6. Every timestamp is timezone-aware UTC, stored as ISO8601 with Z,
    for example 2026-11-20T10:00:00Z. This follows the same rule as
    delta-rs PR 4866, which wrote TIMESTAMP partition values with an
    explicit UTC offset. No naive datetimes, no local time.
@@ -103,9 +107,10 @@ so the out of stock exchange path can be shown.
 - `allo_demo/db.py`: SQLite schema, seed data, UTC timestamp helpers.
 - `allo_demo/tools.py`: MCP-style tool registry, 5 tools, all validation.
 - `allo_demo/agent.py`: deterministic agent core and transcript parser.
-- `tests/test_demo.py`: 17 tests, including order not found, refund
+- `tests/test_demo.py`: 21 tests, including order not found, refund
   amount mismatch, double refund prevention, exchange out of stock,
-  transcript export to JSONL and timezone format.
+  transcript export to JSONL, the 14-day refund and exchange window
+  and timezone format.
 
 ## Honest scope note
 

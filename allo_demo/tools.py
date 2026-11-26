@@ -11,7 +11,7 @@ loudly with a clear error, and write nothing if any check fails. A
 refund or exchange that passes validation always writes an audit log
 row, so no state change is ever silent.
 """
-from .db import connect, get_order, log_audit, utc_now_iso
+from .db import connect, get_order, log_audit, parse_ts, utc_now_iso
 
 
 class ToolError(ValueError):
@@ -35,6 +35,25 @@ def tool(name, description):
 # out in this demo, so it is refused rather than guessed at.
 REFUNDABLE_STATUSES = {"delivered", "shipped"}
 EXCHANGEABLE_STATUSES = {"delivered", "shipped"}
+
+# Refunds and exchanges are only allowed within 14 days of the order
+# date, the usual retail return window. The check uses calendar days,
+# so an order placed on 10 Nov can still be refunded on 24 Nov, but
+# not on 25 Nov. Tests pass a fixed reference date so they do not
+# depend on the day they run.
+WINDOW_DAYS = 14
+
+
+def _check_within_window(order, action, now_iso):
+    placed = parse_ts(order["created_at"])
+    now = parse_ts(now_iso) if now_iso else parse_ts(utc_now_iso())
+    days = (now.date() - placed.date()).days
+    if days > WINDOW_DAYS:
+        raise ToolError(
+            "order %s was placed on %s, more than 14 days ago, "
+            "so it is outside the 14-day %s window"
+            % (order["order_id"], order["created_at"][:10], action)
+        )
 
 
 @tool("get_order_status", "Look up one order by ID and return its status, total and items.")
@@ -79,8 +98,8 @@ def check_inventory(conn, sku):
     return dict(row)
 
 
-@tool("request_refund", "Refund one order in full or in part. Amount must match the order total for a full refund, or be less than it for a partial refund.")
-def request_refund(conn, order_id, amount_sar, reason):
+@tool("request_refund", "Refund one order in full or in part. Amount must match the order total for a full refund, or be less than it for a partial refund. Only within 14 days of the order date.")
+def request_refund(conn, order_id, amount_sar, reason, now_iso=None):
     if amount_sar is None or amount_sar <= 0:
         raise ToolError("refund amount must be greater than 0 SAR")
     found = get_order(conn, order_id)
@@ -103,6 +122,7 @@ def request_refund(conn, order_id, amount_sar, reason):
         raise ToolError(
             "order %s has status %s and cannot be refunded" % (order_id, order["status"])
         )
+    _check_within_window(order, "refund", now_iso)
     if amount_sar > order["total_sar"]:
         raise ToolError(
             "refund amount %.2f SAR is more than order total %.2f SAR for %s"
@@ -152,8 +172,8 @@ def _next_exchange_seq(conn, order_id):
     return count + 1
 
 
-@tool("request_exchange", "Exchange one item in an order for a different SKU. The new SKU must be in stock.")
-def request_exchange(conn, order_id, old_sku, new_sku, reason):
+@tool("request_exchange", "Exchange one item in an order for a different SKU. The new SKU must be in stock. Only within 14 days of the order date.")
+def request_exchange(conn, order_id, old_sku, new_sku, reason, now_iso=None):
     found = get_order(conn, order_id)
     if found is None:
         raise ToolError("order not found: %s" % order_id)
@@ -162,6 +182,7 @@ def request_exchange(conn, order_id, old_sku, new_sku, reason):
         raise ToolError(
             "order %s has status %s and cannot be exchanged" % (order_id, order["status"])
         )
+    _check_within_window(order, "exchange", now_iso)
     skus = {item["sku"] for item in found["items"]}
     if old_sku not in skus:
         raise ToolError("order %s does not contain item %s" % (order_id, old_sku))

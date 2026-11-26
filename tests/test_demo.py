@@ -40,7 +40,7 @@ def test_order_not_found(conn):
 
 
 def test_refund_full_amount(conn):
-    result = request_refund(conn, "ORD-1001", 2199.00, "TV faulty")
+    result = request_refund(conn, "ORD-1001", 2199.00, "TV faulty", now_iso="2026-11-20T00:00:00Z")
     assert result["status"] == "approved"
     assert result["refund_id"].startswith("RFD-1001-")
     row = conn.execute("SELECT * FROM audit_log WHERE action = 'refund'").fetchone()
@@ -52,43 +52,43 @@ def test_refund_full_amount(conn):
 def test_refund_amount_mismatch(conn):
     # Amount above the order total must be refused, never silently clipped.
     with pytest.raises(ToolError, match="more than order total"):
-        request_refund(conn, "ORD-1001", 3000.00, "too much")
+        request_refund(conn, "ORD-1001", 3000.00, "too much", now_iso="2026-11-20T00:00:00Z")
 
 
 def test_refund_cancelled_order_refused(conn):
     with pytest.raises(ToolError, match="cannot be refunded"):
-        request_refund(conn, "ORD-1007", 189.00, "cancelled order")
+        request_refund(conn, "ORD-1007", 189.00, "cancelled order", now_iso="2026-11-20T00:00:00Z")
 
 
 def test_double_refund_prevention(conn):
-    request_refund(conn, "ORD-1001", 2199.00, "first refund")
+    request_refund(conn, "ORD-1001", 2199.00, "first refund", now_iso="2026-11-20T00:00:00Z")
     with pytest.raises(ToolError, match="double refund refused"):
-        request_refund(conn, "ORD-1001", 100.00, "second refund")
+        request_refund(conn, "ORD-1001", 100.00, "second refund", now_iso="2026-11-20T00:00:00Z")
 
 
 def test_partial_refund_then_remainder(conn):
-    request_refund(conn, "ORD-1003", 1000.00, "partial")
-    result = request_refund(conn, "ORD-1003", 599.00, "remainder")
+    request_refund(conn, "ORD-1003", 1000.00, "partial", now_iso="2026-11-20T00:00:00Z")
+    result = request_refund(conn, "ORD-1003", 599.00, "remainder", now_iso="2026-11-20T00:00:00Z")
     assert result["status"] == "approved"
     with pytest.raises(ToolError, match="double refund refused"):
-        request_refund(conn, "ORD-1003", 1.00, "one more")
+        request_refund(conn, "ORD-1003", 1.00, "one more", now_iso="2026-11-20T00:00:00Z")
 
 
 def test_exchange_out_of_stock(conn):
     # ABAYA-NVY-L has 0 stock in the seed data.
     # Exchange a delivered item for the out of stock SKU.
     with pytest.raises(ToolError, match="out of stock"):
-        request_exchange(conn, "ORD-1010", "ABAYA-BLK-M", "ABAYA-NVY-L", "wrong size")
+        request_exchange(conn, "ORD-1010", "ABAYA-BLK-M", "ABAYA-NVY-L", "wrong size", now_iso="2026-11-20T00:00:00Z")
 
 
 def test_exchange_same_sku_refused(conn):
     with pytest.raises(ToolError, match="different SKU"):
-        request_exchange(conn, "ORD-1008", "ABAYA-NVY-L", "ABAYA-NVY-L", "same item")
+        request_exchange(conn, "ORD-1008", "ABAYA-NVY-L", "ABAYA-NVY-L", "same item", now_iso="2026-11-20T00:00:00Z")
 
 
 def test_exchange_success_updates_stock(conn):
     before = check_inventory(conn, "ABAYA-BLK-M")
-    result = request_exchange(conn, "ORD-1008", "ABAYA-NVY-L", "ABAYA-BLK-M", "wrong size")
+    result = request_exchange(conn, "ORD-1008", "ABAYA-NVY-L", "ABAYA-BLK-M", "wrong size", now_iso="2026-11-20T00:00:00Z")
     assert result["status"] == "approved"
     after = check_inventory(conn, "ABAYA-BLK-M")
     assert after["stock"] == before["stock"] - 1
@@ -159,3 +159,29 @@ def test_transcript_to_structured_never_invents_order():
     assert parsed[0] == "refund"
     assert parsed[1] == "ORD-1003"
     assert parsed[2] == 500.0
+
+def test_refund_after_14_days_refused(conn):
+    # ORD-1001 was placed 2026-11-10, so 2026-11-25 is 15 days later.
+    with pytest.raises(ToolError, match="more than 14 days ago"):
+        request_refund(conn, "ORD-1001", 2199.00, "too late", now_iso="2026-11-25T00:00:00Z")
+    # A refused refund changes nothing: no refund row was written.
+    assert conn.execute("SELECT COUNT(*) FROM refunds").fetchone()[0] == 0
+
+
+def test_refund_on_day_14_allowed(conn):
+    # 2026-11-24 is exactly 14 days after 2026-11-10, still allowed.
+    result = request_refund(conn, "ORD-1001", 2199.00, "on time", now_iso="2026-11-24T00:00:00Z")
+    assert result["status"] == "approved"
+
+
+def test_exchange_after_14_days_refused(conn):
+    # ORD-1008 was placed 2026-11-09, so 2026-11-24 is 15 days later.
+    with pytest.raises(ToolError, match="more than 14 days ago"):
+        request_exchange(conn, "ORD-1008", "ABAYA-NVY-L", "ABAYA-BLK-M", "too late", now_iso="2026-11-24T00:00:00Z")
+
+
+def test_exchange_on_day_14_allowed(conn):
+    # 2026-11-23 is exactly 14 days after 2026-11-09, still allowed.
+    result = request_exchange(conn, "ORD-1008", "ABAYA-NVY-L", "ABAYA-BLK-M", "on time", now_iso="2026-11-23T00:00:00Z")
+    assert result["status"] == "approved"
+
