@@ -1,0 +1,131 @@
+"""Tests for the ALLO demo. Run: python -m pytest -v"""
+import pytest
+
+from allo_demo.agent import answer, parse_intent, transcript_to_structured
+from allo_demo.db import format_ts, init_db, parse_ts, utc_now_iso
+from allo_demo.tools import (
+    ToolError,
+    check_inventory,
+    get_order_status,
+    request_exchange,
+    request_refund,
+)
+
+
+@pytest.fixture()
+def db(tmp_path):
+    path = tmp_path / "test.db"
+    init_db(path)
+    return path
+
+
+@pytest.fixture()
+def conn(db):
+    from allo_demo.db import connect
+    c = connect(db)
+    yield c
+    c.close()
+
+
+def test_order_status_found(conn):
+    result = get_order_status(conn, "ORD-1001")
+    assert result["status"] == "delivered"
+    assert result["total_sar"] == 2199.00
+    assert result["items"][0]["sku"] == "TV-55-4K"
+
+
+def test_order_not_found(conn):
+    with pytest.raises(ToolError, match="order not found"):
+        get_order_status(conn, "ORD-9999")
+
+
+def test_refund_full_amount(conn):
+    result = request_refund(conn, "ORD-1001", 2199.00, "TV faulty")
+    assert result["status"] == "approved"
+    assert result["refund_id"].startswith("RFD-1001-")
+    row = conn.execute("SELECT * FROM audit_log WHERE action = 'refund'").fetchone()
+    assert row is not None
+    assert row["order_id"] == "ORD-1001"
+    assert "RFD-1001-1" in row["details"]
+
+
+def test_refund_amount_mismatch(conn):
+    # Amount above the order total must be refused, never silently clipped.
+    with pytest.raises(ToolError, match="more than order total"):
+        request_refund(conn, "ORD-1001", 3000.00, "too much")
+
+
+def test_refund_cancelled_order_refused(conn):
+    with pytest.raises(ToolError, match="cannot be refunded"):
+        request_refund(conn, "ORD-1007", 189.00, "cancelled order")
+
+
+def test_double_refund_prevention(conn):
+    request_refund(conn, "ORD-1001", 2199.00, "first refund")
+    with pytest.raises(ToolError, match="double refund refused"):
+        request_refund(conn, "ORD-1001", 100.00, "second refund")
+
+
+def test_partial_refund_then_remainder(conn):
+    request_refund(conn, "ORD-1003", 1000.00, "partial")
+    result = request_refund(conn, "ORD-1003", 599.00, "remainder")
+    assert result["status"] == "approved"
+    with pytest.raises(ToolError, match="double refund refused"):
+        request_refund(conn, "ORD-1003", 1.00, "one more")
+
+
+def test_exchange_out_of_stock(conn):
+    # ABAYA-NVY-L has 0 stock in the seed data.
+    # Exchange a delivered item for the out of stock SKU.
+    with pytest.raises(ToolError, match="out of stock"):
+        request_exchange(conn, "ORD-1010", "ABAYA-BLK-M", "ABAYA-NVY-L", "wrong size")
+
+
+def test_exchange_same_sku_refused(conn):
+    with pytest.raises(ToolError, match="different SKU"):
+        request_exchange(conn, "ORD-1008", "ABAYA-NVY-L", "ABAYA-NVY-L", "same item")
+
+
+def test_exchange_success_updates_stock(conn):
+    before = check_inventory(conn, "ABAYA-BLK-M")
+    result = request_exchange(conn, "ORD-1008", "ABAYA-NVY-L", "ABAYA-BLK-M", "wrong size")
+    assert result["status"] == "approved"
+    after = check_inventory(conn, "ABAYA-BLK-M")
+    assert after["stock"] == before["stock"] - 1
+
+
+def test_timezone_format_is_utc_with_z():
+    now = utc_now_iso()
+    assert now.endswith("Z")
+    assert "+" not in now
+    parsed = parse_ts(now)
+    assert parsed.tzinfo is not None
+    assert format_ts(parsed) == now
+
+
+def test_seed_timestamps_use_z(conn):
+    row = conn.execute("SELECT created_at FROM orders WHERE order_id = 'ORD-1001'").fetchone()
+    assert row["created_at"].endswith("Z")
+    assert row["created_at"] == "2026-11-10T10:00:00Z"
+
+
+def test_agent_order_status_answer(db):
+    reply = answer("where is my order ORD-1001?", db)
+    assert "ORD-1001" in reply
+    assert "delivered" in reply
+    assert "2199.00" in reply
+
+
+def test_agent_unknown_order_answer(db):
+    reply = answer("where is my order ORD-9999?", db)
+    assert "could not find" in reply.lower()
+
+
+def test_transcript_to_structured_never_invents_order():
+    result = transcript_to_structured("where is my order?", ":memory:")
+    assert result["order_id"] is None
+    assert result["recorded_at"].endswith("Z")
+    parsed = parse_intent("refund 500 for order ORD-1003")
+    assert parsed[0] == "refund"
+    assert parsed[1] == "ORD-1003"
+    assert parsed[2] == 500.0

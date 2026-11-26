@@ -1,0 +1,112 @@
+# ALLO demo: the data layer behind a retail AI agent
+
+A small, local Python demo by Shahzeb Ali. It shows the reliable data
+layer and MCP-style tools behind an AI agent for a Saudi retailer:
+order status, re-orders, refunds, exchanges and stock checks.
+
+## What ALLO problem this maps to
+
+ALLO builds Arabic-first AI voice agents for Saudi retailers. Every
+call becomes data: transcripts, outcomes, minutes billed. That data
+must be exactly right, or the agent will discount, promise or refund
+the wrong thing.
+
+This demo covers the backend side of that promise:
+
+- Order status: a caller asks where order ORD-1001 is, the agent
+  looks it up and answers from the database, never from memory.
+- Refunds: a caller asks for a refund, the agent validates the order,
+  the status and the amount before approving anything.
+- Exchanges: a caller asks to swap an item, the agent checks stock
+  for the new item first, then swaps it and updates inventory.
+- Add-ons and re-orders: the same tools, get_order_status and
+  check_inventory, are what a re-order or add-on flow would call.
+- Transcripts to structured data: one call line becomes one
+  structured record with intent, order ID and amount, plus a
+  timestamp. See `python demo.py --structured "..."`.
+
+## Architecture, in text
+
+```
+Caller (text in this demo, voice in real life)
+  -> agent.py, deterministic rule-based core, no LLM
+    -> tools.py, MCP-style tool registry, 5 tools
+      -> db.py, SQLite store, audit log on every write
+        -> demo.db, customers, products, orders, refunds, exchanges
+```
+
+The agent core is deliberately simple. It parses an order ID and a
+keyword, then calls a tool. To plug in a real LLM later, replace only
+`parse_intent()` in `agent.py` with a call that returns the same
+(intent, order_id, amount) tuple. The tools and their validation do
+not change.
+
+The tools are plain Python functions with a name and a description,
+registered in `TOOL_REGISTRY` in `tools.py`. That is the same shape
+an MCP server exposes. Wrapping each registry entry as an MCP tool
+is a small step, and the validation logic stays unchanged.
+
+## Correctness rules
+
+These are the point of the demo, and they match Shahzeb's delta-rs
+work on silent data corruption:
+
+1. Every refund and exchange validates first: order must exist,
+   status must allow it, amount must not exceed the order total,
+   the new item must be in stock.
+2. A double refund is refused. A partial refund is allowed, but the
+   total refunded for one order can never exceed the order total.
+3. Every approved refund or exchange writes one audit log row, so
+   no state change is ever silent.
+4. A failed tool call changes nothing and says why, in plain words.
+5. Every timestamp is timezone-aware UTC, stored as ISO8601 with Z,
+   for example 2026-11-20T10:00:00Z. This follows the same rule as
+   delta-rs PR 4866, which wrote TIMESTAMP partition values with an
+   explicit UTC offset. No naive datetimes, no local time.
+
+## How to run
+
+Python 3.11 or newer. No paid APIs, no network, no LLM calls.
+
+```
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python demo.py --init
+.venv/bin/python demo.py --order ORD-1001
+.venv/bin/python demo.py --ask "where is my order ORD-1001?"
+.venv/bin/python demo.py --refund ORD-1001 --amount 2199 --reason "TV faulty"
+.venv/bin/python demo.py --exchange ORD-1008 --old ABAYA-NVY-L --new ABAYA-BLK-M --reason "wrong size"
+.venv/bin/python demo.py --customer CUST-01
+.venv/bin/python demo.py --tools
+```
+
+To run the tests:
+
+```
+.venv/bin/python -m pytest -v
+```
+
+## Seed data
+
+10 customers, 8 products, 14 orders, all in a Saudi retail context,
+prices in SAR, dates in November 2026. Order IDs run ORD-1001 to
+ORD-1014. One product, ABAYA-NVY-L, starts at 0 stock on purpose,
+so the out of stock exchange path can be shown.
+
+## Files
+
+- `demo.py`: CLI entry point.
+- `allo_demo/db.py`: SQLite schema, seed data, UTC timestamp helpers.
+- `allo_demo/tools.py`: MCP-style tool registry, 5 tools, all validation.
+- `allo_demo/agent.py`: deterministic agent core and transcript parser.
+- `tests/test_demo.py`: 15 tests, including order not found, refund
+  amount mismatch, double refund prevention, exchange out of stock
+  and timezone format.
+
+## Honest scope note
+
+This is a deterministic demo, built locally in about a day of work.
+It has no live voice, no real Shopify or Salla integration, no real
+LLM calls by default, and no connection to ALLO. ALLO has not used
+it, asked for it or seen it. It is a portfolio demo to show the data
+layer and tool design, not a production system.
