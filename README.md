@@ -4,7 +4,14 @@ A small, local Python demo by Shahzeb Ali. It shows the reliable data
 layer and MCP-style tools behind an AI agent for a Saudi retailer:
 order status, re-orders, refunds, exchanges and stock checks.
 
+Try the live demo: https://shahzeb-dataengineer.github.io/allo-order-agent-demo/
+
 ## Screenshots
+
+![Live demo](docs/screenshots/live-demo.png)
+
+The live browser demo: order lookup, ask the agent, refunds and
+exchanges, all in the browser with no install.
 
 ![Order lookup](docs/screenshots/order-lookup.png)
 
