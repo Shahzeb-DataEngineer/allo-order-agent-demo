@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ALLO Order Agent Demo - Shahzeb Ali</title>
+<style>
+:root { --blue: #004FFF; --navy: #050912; --navy2: #0A0F3C; --light: #EEF3FD; --grey: #5A6B7C; --green: #16A34A; --red: #DC2626; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #1A1A1A; background: #fff; line-height: 1.5; }
+header { background: var(--navy); color: #fff; padding: 32px 20px 28px; }
+header .wrap, main { max-width: 1060px; margin: 0 auto; }
+header h1 { margin: 0 0 8px; font-size: 30px; }
+header p { margin: 4px 0; color: #B8C9D9; }
+header a { color: #A5B8FF; }
+header .tag { display: inline-block; background: var(--blue); color: #fff; font-size: 12px; padding: 4px 10px; border-radius: 20px; margin-bottom: 12px; }
+main { padding: 20px; }
+.note { background: var(--light); border-left: 4px solid var(--blue); padding: 12px 16px; border-radius: 8px; margin: 8px 0 20px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+.card { border: 1px solid #DBE6FC; border-radius: 10px; padding: 18px; background: #fff; }
+.card.full { grid-column: 1 / -1; }
+.card h2 { margin: 0 0 6px; font-size: 19px; color: var(--navy); }
+.card p.desc { margin: 0 0 12px; color: var(--grey); font-size: 14px; }
+label { display: block; font-size: 13px; font-weight: 600; margin: 10px 0 4px; }
+input, select, textarea { width: 100%; padding: 9px 10px; border: 1px solid #CBD5EB; border-radius: 6px; font-size: 14px; font-family: inherit; }
+button { background: var(--blue); color: #fff; border: 0; border-radius: 6px; padding: 10px 16px; font-size: 14px; font-weight: 600; cursor: pointer; margin-top: 12px; }
+button.secondary { background: #fff; color: var(--blue); border: 1px solid var(--blue); }
+button:hover { opacity: 0.9; }
+.result { margin-top: 12px; padding: 12px; border-radius: 6px; font-size: 14px; white-space: pre-wrap; word-break: break-word; }
+.result.ok { background: #EAF7EF; border: 1px solid #BFE6CC; }
+.result.err { background: #FDECEC; border: 1px solid #F5C2C2; }
+.result.info { background: var(--light); border: 1px solid #DBE6FC; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #E6ECF5; }
+th { color: var(--navy); background: var(--light); }
+.status { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 12px; background: var(--light); color: var(--navy); }
+.status.delivered { background: #EAF7EF; color: var(--green); }
+.status.cancelled, .status.refunded { background: #FDECEC; color: var(--red); }
+.faq-item { border-top: 1px solid #E6ECF5; padding: 10px 0; }
+.faq-item h3 { margin: 0 0 4px; font-size: 15px; }
+.faq-item .score { color: var(--grey); font-size: 12px; }
+#audit { max-height: 260px; overflow-y: auto; }
+#audit li { font-size: 13px; margin-bottom: 6px; }
+footer { max-width: 1060px; margin: 0 auto; padding: 20px; color: var(--grey); font-size: 13px; border-top: 1px solid #E6ECF5; }
+code { background: var(--light); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <span class="tag">Live browser demo</span>
+    <h1>ALLO Order Agent Demo</h1>
+    <p>A deterministic order agent for retail orders on Salla and Zid. Order status, refunds and exchanges, FAQ lookup, and webhooks, with an audit log for every change.</p>
+    <p>Shahzeb Ali, Data Engineer &nbsp;|&nbsp; <a href="https://github.com/Shahzeb-DataEngineer/allo-order-agent-demo">github.com/Shahzeb-DataEngineer/allo-order-agent-demo</a></p>
+  </div>
+</header>
+<main>
+  <div class="note">
+    This page is a browser version of the Python CLI in the repo. It runs entirely in your browser, with the same seed data and the same rules. No data leaves your browser, and nothing is sent to a server. The Python CLI is the source of truth: <code>python demo.py --order ORD-1001</code>. Demo date (UTC) is <span id="today"></span>. The 14 day refund and exchange window is counted from the order date to today.
+    <br><button class="secondary" id="resetBtn" type="button">Reset demo data</button>
+  </div>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Order lookup</h2>
+      <p class="desc">Look up one order by ID, with items, total in SAR, and status. Try ORD-1001.</p>
+      <label for="orderId">Order ID</label>
+      <input id="orderId" value="ORD-1001" placeholder="ORD-1001">
+      <button id="lookupBtn" type="button">Look up order</button>
+      <div class="result info" id="orderResult" hidden></div>
+    </section>
+
+    <section class="card">
+      <h2>Ask the agent</h2>
+      <p class="desc">Ask in plain words, like the voice agent would hear. Try "where is my order ORD-1001?"</p>
+      <label for="askText">Your message</label>
+      <input id="askText" value="where is my order ORD-1001?" placeholder="where is my order ORD-1001?">
+      <button id="askBtn" type="button">Ask</button>
+      <div class="result info" id="askResult" hidden></div>
+    </section>
+
+    <section class="card">
+      <h2>Request a refund</h2>
+      <p class="desc">Full or partial refund. Only for delivered or shipped orders, within 14 days. A fully refunded order cannot be refunded again.</p>
+      <label for="refundOrder">Order ID</label>
+      <input id="refundOrder" value="ORD-1014" placeholder="ORD-1014">
+      <label for="refundAmount">Amount in SAR</label>
+      <input id="refundAmount" type="number" min="1" step="0.01" value="189">
+      <label for="refundReason">Reason</label>
+      <input id="refundReason" value="wrong item" placeholder="wrong item">
+      <button id="refundBtn" type="button">Request refund</button>
+      <div class="result info" id="refundResult" hidden></div>
+    </section>
+
+    <section class="card">
+      <h2>Request an exchange</h2>
+      <p class="desc">Exchange one item for another SKU. The new SKU must be in stock. Only for delivered or shipped orders, within 14 days.</p>
+      <label for="exOrder">Order ID</label>
+      <input id="exOrder" value="ORD-1009" placeholder="ORD-1009">
+      <label for="oldSku">Old SKU (in the order)</label>
+      <input id="oldSku" value="TV-55-4K" placeholder="TV-55-4K">
+      <label for="newSku">New SKU</label>
+      <input id="newSku" value="TV-43-4K" placeholder="TV-43-4K">
+      <label for="exReason">Reason</label>
+      <input id="exReason" value="wrong size" placeholder="wrong size">
+      <button id="exchangeBtn" type="button">Request exchange</button>
+      <div class="result info" id="exchangeResult" hidden></div>
+    </section>
+
+    <section class="card">
+      <h2>FAQ search</h2>
+      <p class="desc">Local help articles for returns, refunds, delivery, and tracking. Keyword scored, top 2 results. Try "when will my refund arrive?"</p>
+      <label for="faqQuery">Your question</label>
+      <input id="faqQuery" value="when will my refund arrive?" placeholder="when will my refund arrive?">
+      <button id="faqBtn" type="button">Search help</button>
+      <div id="faqResult"></div>
+    </section>
+
+    <section class="card">
+      <h2>Webhook simulator</h2>
+      <p class="desc">Salla and Zid send order.updated and inventory.updated events. Only salla and zid are accepted. A bad event changes nothing.</p>
+      <label for="whSource">Source</label>
+      <select id="whSource"><option value="salla">salla</option><option value="zid">zid</option><option value="shopify">shopify (invalid)</option></select>
+      <label for="whEvent">Event</label>
+      <select id="whEvent"><option value="order.updated">order.updated</option><option value="inventory.updated">inventory.updated</option></select>
+      <label for="whOrder">Order ID (for order.updated)</label>
+      <input id="whOrder" value="ORD-1005" placeholder="ORD-1005">
+      <label for="whStatus">New status (for order.updated)</label>
+      <select id="whStatus"><option>processing</option><option selected>shipped</option><option>delivered</option><option>cancelled</option><option>refunded</option></select>
+      <label for="whSku">SKU (for inventory.updated)</label>
+      <input id="whSku" value="TV-55-4K" placeholder="TV-55-4K">
+      <label for="whQty">New stock qty (for inventory.updated)</label>
+      <input id="whQty" type="number" min="0" step="1" value="20">
+      <button id="webhookBtn" type="button">Send webhook</button>
+      <div class="result info" id="webhookResult" hidden></div>
+    </section>
+
+    <section class="card full">
+      <h2>Orders and stock</h2>
+      <p class="desc">Seed data: 10 customers, 8 products, 14 orders. ABAYA-NVY-L starts at 0 stock. Tables update as you use the demo.</p>
+      <h3>Orders</h3>
+      <table id="ordersTable"><thead><tr><th>Order</th><th>Customer</th><th>Status</th><th>Total (SAR)</th><th>Items</th><th>Placed</th></tr></thead><tbody></tbody></table>
+      <h3 style="margin-top:18px">Stock</h3>
+      <table id="stockTable"><thead><tr><th>SKU</th><th>Product</th><th>Price (SAR)</th><th>Stock</th></tr></thead><tbody></tbody></table>
+    </section>
+
+    <section class="card full">
+      <h2>Audit log</h2>
+      <p class="desc">Every approved change in this session is recorded here, with a UTC timestamp. Refused actions write nothing.</p>
+      <ol id="audit"></ol>
+    </section>
+  </div>
+</main>
+<footer>
+  Built by Shahzeb Ali. Browser demo of the Python CLI at <a href="https://github.com/Shahzeb-DataEngineer/allo-order-agent-demo">github.com/Shahzeb-DataEngineer/allo-order-agent-demo</a>. All timestamps are UTC, ISO 8601 with Z.
+</footer>
+
+<script>
+"use strict";
+// Seed data copied from allo_demo/db.py. Do not change values here.
+const CUSTOMERS = [
+  ["CUST-01","Sara Alotaibi","+966501234567","Riyadh"],
+  ["CUST-02","Mohammed Alharbi","+966502345678","Jeddah"],
+  ["CUST-03","Noura Alqahtani","+966503456789","Riyadh"],
+  ["CUST-04","Khalid Aldossary","+966504567890","Dammam"],
+  ["CUST-05","Layla Alrashid","+966505678901","Riyadh"],
+  ["CUST-06","Fahad Almutairi","+966506789012","Makkah"],
+  ["CUST-07","Reem Alshehri","+966507890123","Jeddah"],
+  ["CUST-08","Omar Alsubaie","+966508901234","Riyadh"],
+  ["CUST-09","Huda Alghamdi","+966509012345","Khobar"],
+  ["CUST-10","Turki Alsaud","+966500123456","Riyadh"]
+];
+const PRODUCTS = [
+  ["TV-55-4K","Samsung 55 inch 4K TV",2199.00,"Electronics"],
+  ["TV-43-4K","Samsung 43 inch 4K TV",1499.00,"Electronics"],
+  ["PHONE-A55","Samsung Galaxy A55",1599.00,"Electronics"],
+  ["ABAYA-BLK-M","Black Abaya, size M",349.00,"Fashion"],
+  ["ABAYA-NVY-L","Navy Abaya, size L",379.00,"Fashion"],
+  ["PERF-OUD-100","Oud Perfume 100ml",459.00,"Beauty"],
+  ["SHOE-RUN-42","Running Shoes, size 42",549.00,"Fashion"],
+  ["COFFEE-ARAB","Arabic Coffee Set",189.00,"Home"]
+];
+const INVENTORY_SEED = {"TV-55-4K":12,"TV-43-4K":8,"PHONE-A55":25,"ABAYA-BLK-M":30,"ABAYA-NVY-L":0,"PERF-OUD-100":18,"SHOE-RUN-42":5,"COFFEE-ARAB":40};
+const ORDERS_SEED = [
+  ["ORD-1001","CUST-01","delivered",2199.00,"2026-11-10T10:00:00Z"],
+  ["ORD-1002","CUST-01","shipped",349.00,"2026-11-18T14:30:00Z"],
+  ["ORD-1003","CUST-02","delivered",1599.00,"2026-11-08T09:15:00Z"],
+  ["ORD-1004","CUST-03","delivered",459.00,"2026-11-12T16:45:00Z"],
+  ["ORD-1005","CUST-03","processing",549.00,"2026-11-20T11:00:00Z"],
+  ["ORD-1006","CUST-04","delivered",1499.00,"2026-11-05T08:20:00Z"],
+  ["ORD-1007","CUST-05","cancelled",189.00,"2026-11-15T13:10:00Z"],
+  ["ORD-1008","CUST-05","delivered",379.00,"2026-11-09T17:25:00Z"],
+  ["ORD-1009","CUST-06","shipped",2199.00,"2026-11-19T09:40:00Z"],
+  ["ORD-1010","CUST-07","delivered",349.00,"2026-11-11T12:05:00Z"],
+  ["ORD-1011","CUST-07","processing",1599.00,"2026-11-21T15:50:00Z"],
+  ["ORD-1012","CUST-08","delivered",459.00,"2026-11-07T10:35:00Z"],
+  ["ORD-1013","CUST-09","delivered",549.00,"2026-11-13T18:00:00Z"],
+  ["ORD-1014","CUST-10","shipped",189.00,"2026-11-22T09:00:00Z"]
+];
+const ITEMS_SEED = {
+  "ORD-1001":[["TV-55-4K",1,2199.00]],"ORD-1002":[["ABAYA-BLK-M",1,349.00]],
+  "ORD-1003":[["PHONE-A55",1,1599.00]],"ORD-1004":[["PERF-OUD-100",1,459.00]],
+  "ORD-1005":[["SHOE-RUN-42",1,549.00]],"ORD-1006":[["TV-43-4K",1,1499.00]],
+  "ORD-1007":[["COFFEE-ARAB",1,189.00]],"ORD-1008":[["ABAYA-NVY-L",1,379.00]],
+  "ORD-1009":[["TV-55-4K",1,2199.00]],"ORD-1010":[["ABAYA-BLK-M",1,349.00]],
+  "ORD-1011":[["PHONE-A55",1,1599.00]],"ORD-1012":[["PERF-OUD-100",1,459.00]],
+  "ORD-1013":[["SHOE-RUN-42",1,549.00]],"ORD-1014":[["COFFEE-ARAB",1,189.00]]
+};
+// FAQ docs copied from allo_demo/faq.py.
+const FAQ_DOCS = [
+  {id:"returns-window",title:"How to return an item",keywords:["return","returns","returning","send","back"],text:"You can return an item within 14 days of delivery. The item must be unused and in its original box. Start a return from your order page and we collect it from your address in Riyadh, Jeddah or Dammam."},
+  {id:"refund-timing",title:"When will my refund arrive",keywords:["refund","refunds","money","back","paid","payment"],text:"Once we receive your return, the refund is approved within 2 working days. The money reaches your card or bank account in 3 to 5 working days. Mada and Visa refunds can take one extra day."},
+  {id:"refund-amount",title:"How much will I be refunded",keywords:["refund","amount","partial","full","total","price"],text:"A full refund is the full order total in SAR. A partial refund is only for the items you returned. Delivery fees are refunded only if the order arrived damaged or wrong."},
+  {id:"delivery-time",title:"How long does delivery take",keywords:["delivery","deliver","shipping","arrive","arrives","long"],text:"Delivery in Riyadh takes 1 to 2 working days. Jeddah, Dammam and Makkah take 2 to 3 working days. Other cities take 3 to 5 working days. Orders placed before 2pm ship the same day."},
+  {id:"track-order",title:"How to track my order",keywords:["track","tracking","status","where","shipped","delivered"],text:"You can track your order with your order ID. The status moves from processing to shipped and then delivered. Share the order ID on the call and the agent reads the live status from the system."},
+  {id:"exchange-item",title:"How to exchange an item for another size",keywords:["exchange","swap","replace","size","different","wrong"],text:"You can exchange an item within 14 days of delivery. Pick the new size or colour and we check stock first. If the new item is out of stock, the exchange is refused and you can choose a refund instead."},
+  {id:"warranty-tv",title:"TV warranty and faulty items",keywords:["warranty","faulty","broken","damaged","tv","screen"],text:"TVs and phones carry a 1 year warranty from the brand. If your item arrives faulty or damaged, report it within 7 days with a photo. We replace it or refund the full amount, and we pay the return delivery."},
+  {id:"salla-orders",title:"Orders placed on Salla",keywords:["salla","store","website","online","order"],text:"Orders placed on a Salla store sync to our system as soon as they are paid. The order ID, items, total in SAR and delivery address come from Salla, so the agent always reads the same order the store sees."},
+  {id:"zid-orders",title:"Orders placed on Zid",keywords:["zid","store","website","online","order"],text:"Orders placed on a Zid store sync to our system as soon as they are paid. The order ID, items, total in SAR and delivery address come from Zid, so the agent always reads the same order the store sees."},
+  {id:"cancel-order",title:"How to cancel an order",keywords:["cancel","cancellation","stop","processing"],text:"You can cancel an order while it is still processing. Once it is shipped, cancellation is no longer possible and you need to return it after delivery instead."},
+  {id:"cash-on-delivery",title:"Cash on delivery and payment options",keywords:["cash","delivery","pay","payment","mada","visa","apple"],text:"We accept Mada, Visa, Mastercard and Apple Pay. Cash on delivery is available in Riyadh and Jeddah only, up to 1000 SAR per order. Paying by card is faster for refunds."},
+  {id:"add-on-reorder",title:"How to add an item or re-order",keywords:["add","addon","reorder","re-order","again","extra"],text:"To add an item to an order that is still processing, ask the agent before it ships. To re-order, share the old order ID and the agent checks stock and places the same items again at the current price."}
+];
+const STOPWORDS = new Set(["a","an","the","is","are","was","were","do","does","did","how","what","when","where","why","who","can","could","i","me","my","we","you","your","please","to","of","in","on","for","and","or","with","about","it","this","that","there","here","get","got","have","has","am"]);
+const REFUNDABLE = new Set(["delivered","shipped"]);
+const WINDOW_DAYS = 14;
+const ALLOWED_SOURCES = new Set(["salla","zid"]);
+const ALLOWED_STATUSES = new Set(["processing","shipped","delivered","cancelled","refunded"]);
+
+let state;
+function freshState() {
+  return {
+    orders: ORDERS_SEED.map(function(o){ return {order_id:o[0], customer_id:o[1], status:o[2], total_sar:o[3], created_at:o[4]}; }),
+    items: JSON.parse(JSON.stringify(ITEMS_SEED)),
+    inventory: Object.assign({}, INVENTORY_SEED),
+    refunds: [],
+    exchanges: [],
+    audit: [{action:"seed", order_id:null, details:"10 customers, 14 orders", created_at:"2026-11-01T00:00:00Z"}]
+  };
+}
+function utcNow() { return new Date().toISOString().replace(/\.\d{3}Z$/, "Z"); }
+function todayUTC() { return new Date().toISOString().slice(0,10); }
+function findOrder(id) { return state.orders.find(function(o){ return o.order_id === id; }); }
+function findProduct(sku) { return PRODUCTS.find(function(p){ return p[0] === sku; }); }
+function refundedSoFar(orderId) { return state.refunds.filter(function(r){ return r.order_id === orderId; }).reduce(function(s,r){ return s + r.amount_sar; }, 0); }
+function checkWindow(order, action) {
+  const placed = new Date(order.created_at.slice(0,10) + "T00:00:00Z");
+  const now = new Date(todayUTC() + "T00:00:00Z");
+  const days = Math.round((now - placed) / 86400000);
+  if (days > WINDOW_DAYS) throw new Error("order " + order.order_id + " was placed on " + order.created_at.slice(0,10) + ", more than 14 days ago, so it is outside the 14-day " + action + " window");
+}
+function logAudit(action, orderId, details) { state.audit.push({action:action, order_id:orderId, details:details, created_at:utcNow()}); renderAudit(); }
+function show(el, ok, text) { el.hidden = false; el.className = "result " + (ok ? "ok" : "err"); el.textContent = text; }
+function esc(s) { return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;"); }
+
+function getOrderStatus(orderId) {
+  const order = findOrder(orderId);
+  if (!order) throw new Error("order not found: " + orderId);
+  return order;
+}
+function requestRefund(orderId, amount, reason) {
+  if (!amount || amount <= 0) throw new Error("refund amount must be greater than 0 SAR");
+  const order = findOrder(orderId);
+  if (!order) throw new Error("order not found: " + orderId);
+  const already = refundedSoFar(orderId);
+  if (already >= order.total_sar) throw new Error("double refund refused: " + already.toFixed(2) + " SAR already refunded for " + orderId + ", the order total " + order.total_sar.toFixed(2) + " SAR is already fully refunded");
+  if (!REFUNDABLE.has(order.status)) throw new Error("order " + orderId + " has status " + order.status + " and cannot be refunded");
+  checkWindow(order, "refund");
+  if (amount > order.total_sar) throw new Error("refund amount " + amount.toFixed(2) + " SAR is more than order total " + order.total_sar.toFixed(2) + " SAR for " + orderId);
+  if (already + amount > order.total_sar) throw new Error("double refund refused: " + already.toFixed(2) + " SAR already refunded for " + orderId + ", another " + amount.toFixed(2) + " SAR would exceed the order total " + order.total_sar.toFixed(2) + " SAR");
+  const seq = state.refunds.filter(function(r){ return r.order_id === orderId; }).length + 1;
+  const refundId = "RFD-" + orderId.replace("ORD-","") + "-" + seq;
+  state.refunds.push({refund_id:refundId, order_id:orderId, amount_sar:amount, reason:reason, status:"approved", created_at:utcNow()});
+  if (already + amount >= order.total_sar) order.status = "refunded";
+  logAudit("refund", orderId, "Refund " + refundId + ", " + amount.toFixed(2) + " SAR, " + reason);
+  renderTables();
+  return {refund_id:refundId, order_id:orderId, amount_sar:amount, status:"approved"};
+}
+function requestExchange(orderId, oldSku, newSku, reason) {
+  const order = findOrder(orderId);
+  if (!order) throw new Error("order not found: " + orderId);
+  if (!REFUNDABLE.has(order.status)) throw new Error("order " + orderId + " has status " + order.status + " and cannot be exchanged");
+  checkWindow(order, "exchange");
+  const skus = state.items[orderId].map(function(i){ return i[0]; });
+  if (skus.indexOf(oldSku) === -1) throw new Error("order " + orderId + " does not contain item " + oldSku);
+  if (oldSku === newSku) throw new Error("exchange needs a different SKU, got the same one: " + oldSku);
+  const product = findProduct(newSku);
+  if (!product) throw new Error("product not found: " + newSku);
+  if (state.inventory[newSku] <= 0) throw new Error(newSku + " (" + product[1] + ") is out of stock");
+  const seq = state.exchanges.filter(function(e){ return e.order_id === orderId; }).length + 1;
+  const exchangeId = "EXC-" + orderId.replace("ORD-","") + "-" + seq;
+  state.exchanges.push({exchange_id:exchangeId, order_id:orderId, old_sku:oldSku, new_sku:newSku, status:"approved", created_at:utcNow()});
+  state.inventory[newSku] -= 1;
+  state.inventory[oldSku] += 1;
+  state.items[orderId] = state.items[orderId].map(function(i){ return i[0] === oldSku ? [newSku, i[1], i[2]] : i; });
+  logAudit("exchange", orderId, "Exchange " + exchangeId + ", " + oldSku + " to " + newSku + ", " + reason);
+  renderTables();
+  return {exchange_id:exchangeId, order_id:orderId, old_sku:oldSku, new_sku:newSku, status:"approved"};
+}
+function tokens(text) { return (text.toLowerCase().match(/[a-z0-9]+/g) || []).filter(function(w){ return !STOPWORDS.has(w); }); }
+function searchFaq(query) {
+  if (!query || !query.trim()) return [];
+  const qt = tokens(query);
+  if (!qt.length) return [];
+  const scored = [];
+  FAQ_DOCS.forEach(function(doc){
+    let score = 0;
+    const titleT = new Set(tokens(doc.title));
+    const textT = new Set(tokens(doc.text));
+    qt.forEach(function(t){
+      if (titleT.has(t)) score += 3;
+      if (doc.keywords.indexOf(t) !== -1) score += 2;
+      if (textT.has(t)) score += 1;
+    });
+    if (score > 0) scored.push({id:doc.id, title:doc.title, text:doc.text, score:score});
+  });
+  scored.sort(function(a,b){ return b.score - a.score || (a.id < b.id ? -1 : 1); });
+  return scored.slice(0, 2);
+}
+function handleWebhook(event) {
+  if (!event || typeof event !== "object") throw new Error("webhook event must be a JSON object");
+  if (!event.event) throw new Error("webhook event is missing the event field");
+  const source = (event.source || "").toLowerCase();
+  if (!ALLOWED_SOURCES.has(source)) throw new Error("webhook source must be salla or zid, got " + JSON.stringify(event.source));
+  if (event.event === "order.updated") {
+    if (!event.order_id) throw new Error("order.updated event is missing the order_id field");
+    if (!event.status) throw new Error("order.updated event is missing the status field");
+    if (!ALLOWED_STATUSES.has(event.status)) throw new Error("order status must be one of processing, shipped, delivered, cancelled or refunded, got " + JSON.stringify(event.status));
+    const order = findOrder(event.order_id);
+    if (!order) throw new Error("order not found: " + event.order_id);
+    const oldStatus = order.status;
+    if (oldStatus === event.status) return {ok:true, order_id:event.order_id, old_status:oldStatus, new_status:event.status, source:source, changed:false};
+    order.status = event.status;
+    logAudit("webhook_order_updated", event.order_id, source + " order.updated " + oldStatus + " to " + event.status);
+    renderTables();
+    return {ok:true, order_id:event.order_id, old_status:oldStatus, new_status:event.status, source:source, changed:true};
+  }
+  if (event.event === "inventory.updated") {
+    if (!event.sku) throw new Error("inventory.updated event is missing the sku field");
+    if (!Number.isInteger(event.qty)) throw new Error("inventory.updated qty must be a whole number, got " + JSON.stringify(event.qty));
+    if (event.qty < 0) throw new Error("inventory qty cannot be negative, got " + event.qty);
+    if (!findProduct(event.sku)) throw new Error("product not found: " + event.sku);
+    const oldStock = state.inventory[event.sku];
+    state.inventory[event.sku] = event.qty;
+    logAudit("webhook_inventory_updated", null, source + " inventory.updated " + event.sku + " stock " + oldStock + " to " + event.qty);
+    renderTables();
+    return {ok:true, sku:event.sku, old_stock:oldStock, new_stock:event.qty, source:source, changed:true};
+  }
+  throw new Error("unknown webhook event: " + event.event);
+}
+function parseIntent(text) {
+  const low = text.toLowerCase();
+  const m = text.match(/ORD-\d+/i);
+  const orderId = m ? m[0].toUpperCase() : null;
+  let amount = null;
+  const stripped = text.replace(/ORD-\d+/i, "");
+  const am = stripped.match(/(\d+(?:\.\d+)?)\s*(?:SAR|sar|r|riyals?)?/);
+  if (am) amount = parseFloat(am[1]);
+  let intent;
+  if (low.indexOf("refund") !== -1) intent = "refund";
+  else if (low.indexOf("exchange") !== -1 || low.indexOf("replace") !== -1 || low.indexOf("swap") !== -1) intent = "exchange";
+  else if (low.indexOf("stock") !== -1 || low.indexOf("in stock") !== -1 || low.indexOf("available") !== -1) intent = "inventory";
+  else if (low.indexOf("where") !== -1 || low.indexOf("status") !== -1 || low.indexOf("track") !== -1 || orderId) intent = "order_status";
+  else if (low.indexOf("my orders") !== -1 || low.indexOf("my order") !== -1 || low.indexOf("list") !== -1) intent = "list_orders";
+  else intent = "unknown";
+  return {intent:intent, order_id:orderId, amount:amount};
+}
+function answer(text) {
+  const parsed = parseIntent(text);
+  if (parsed.intent === "order_status") {
+    if (!parsed.order_id) return "Please share your order ID, for example ORD-1001, and I will check it.";
+    try {
+      const r = getOrderStatus(parsed.order_id);
+      const items = state.items[r.order_id].map(function(i){ return i[0] + " x" + i[1]; }).join(", ");
+      return "Order " + r.order_id + " is " + r.status + ". Total " + r.total_sar.toFixed(2) + " SAR. Items: " + items + ". Placed " + r.created_at + ".";
+    } catch (e) { return "I could not find that order: " + e.message; }
+  }
+  if (parsed.intent === "refund") {
+    if (!parsed.order_id) return "Please share your order ID, for example ORD-1001, and the refund amount.";
+    if (parsed.amount === null) return "Please share the refund amount in SAR for order " + parsed.order_id + ".";
+    try {
+      const r = requestRefund(parsed.order_id, parsed.amount, "customer request");
+      return "Refund approved for order " + r.order_id + ", " + r.amount_sar.toFixed(2) + " SAR. Refund ID " + r.refund_id + ".";
+    } catch (e) { return "Refund refused: " + e.message; }
+  }
+  if (parsed.intent === "exchange") return "To exchange an item, please use the exchange form with the order ID, old SKU and new SKU, so I can check stock first.";
+  if (parsed.intent === "inventory") {
+    const skus = text.match(/[A-Z]{2,5}-[A-Z0-9-]+/gi) || [];
+    if (!skus.length) return "Please share a product code, for example TV-55-4K.";
+    const sku = skus[0].toUpperCase();
+    const p = findProduct(sku);
+    if (!p) return "I could not check stock: product not found: " + sku;
+    return sku + " (" + p[1] + ") has " + state.inventory[sku] + " in stock, price " + p[2].toFixed(2) + " SAR.";
+  }
+  if (parsed.intent === "list_orders") return "Please share your customer ID, for example CUST-01, to list your orders.";
+  return "I can help with order status, refunds, exchanges and stock checks. Try: where is my order ORD-1001?";
+}
+function renderTables() {
+  const ob = document.querySelector("#ordersTable tbody");
+  ob.innerHTML = state.orders.map(function(o){
+    const items = state.items[o.order_id].map(function(i){ return i[0] + " x" + i[1]; }).join(", ");
+    return "<tr><td>" + o.order_id + "</td><td>" + o.customer_id + "</td><td><span class='status " + o.status + "'>" + o.status + "</span></td><td>" + o.total_sar.toFixed(2) + "</td><td>" + esc(items) + "</td><td>" + o.created_at.slice(0,10) + "</td></tr>";
+  }).join("");
+  const sb = document.querySelector("#stockTable tbody");
+  sb.innerHTML = PRODUCTS.map(function(p){
+    return "<tr><td>" + p[0] + "</td><td>" + esc(p[1]) + "</td><td>" + p[2].toFixed(2) + "</td><td>" + state.inventory[p[0]] + "</td></tr>";
+  }).join("");
+}
+function renderAudit() {
+  const el = document.getElementById("audit");
+  el.innerHTML = state.audit.map(function(a){
+    return "<li><strong>" + esc(a.action) + "</strong>" + (a.order_id ? " " + a.order_id : "") + " - " + esc(a.details) + " <span style='color:#5A6B7C'>(" + a.created_at + ")</span></li>";
+  }).join("");
+}
+function resetDemo() {
+  state = freshState();
+  document.querySelectorAll(".result").forEach(function(el){ el.hidden = true; });
+  document.getElementById("faqResult").innerHTML = "";
+  renderTables(); renderAudit();
+}
+document.getElementById("today").textContent = todayUTC();
+document.getElementById("resetBtn").addEventListener("click", resetDemo);
+document.getElementById("lookupBtn").addEventListener("click", function(){
+  const id = document.getElementById("orderId").value.trim().toUpperCase();
+  const el = document.getElementById("orderResult");
+  try {
+    const o = getOrderStatus(id);
+    const items = state.items[o.order_id].map(function(i){ return i[0] + " x" + i[1] + " (" + i[2].toFixed(2) + " SAR)"; }).join(", ");
+    show(el, true, "Order " + o.order_id + " is " + o.status + ".\nCustomer: " + o.customer_id + "\nTotal: " + o.total_sar.toFixed(2) + " SAR\nItems: " + items + "\nPlaced: " + o.created_at);
+  } catch (e) { show(el, false, "Error: " + e.message); }
+});
+document.getElementById("askBtn").addEventListener("click", function(){
+  const el = document.getElementById("askResult");
+  show(el, true, answer(document.getElementById("askText").value));
+});
+document.getElementById("refundBtn").addEventListener("click", function(){
+  const el = document.getElementById("refundResult");
+  try {
+    const r = requestRefund(document.getElementById("refundOrder").value.trim().toUpperCase(), parseFloat(document.getElementById("refundAmount").value), document.getElementById("refundReason").value || "customer request");
+    show(el, true, "Refund approved: " + r.refund_id + " for order " + r.order_id + ", " + r.amount_sar.toFixed(2) + " SAR");
+  } catch (e) { show(el, false, "Refund refused: " + e.message); }
+});
+document.getElementById("exchangeBtn").addEventListener("click", function(){
+  const el = document.getElementById("exchangeResult");
+  try {
+    const r = requestExchange(document.getElementById("exOrder").value.trim().toUpperCase(), document.getElementById("oldSku").value.trim().toUpperCase(), document.getElementById("newSku").value.trim().toUpperCase(), document.getElementById("exReason").value || "customer request");
+    show(el, true, "Exchange approved: " + r.exchange_id + " for order " + r.order_id + ", " + r.old_sku + " to " + r.new_sku);
+  } catch (e) { show(el, false, "Exchange refused: " + e.message); }
+});
+document.getElementById("faqBtn").addEventListener("click", function(){
+  const results = searchFaq(document.getElementById("faqQuery").value);
+  const el = document.getElementById("faqResult");
+  if (!results.length) { el.innerHTML = "<div class='result err' style='margin-top:12px'>No matching help article found.</div>"; return; }
+  el.innerHTML = results.map(function(r){
+    return "<div class='faq-item'><h3>[" + r.id + "] " + esc(r.title) + " <span class='score'>(score " + r.score + ")</span></h3><div>" + esc(r.text) + "</div></div>";
+  }).join("");
+});
+document.getElementById("webhookBtn").addEventListener("click", function(){
+  const el = document.getElementById("webhookResult");
+  const eventName = document.getElementById("whEvent").value;
+  const event = {event:eventName, source:document.getElementById("whSource").value};
+  if (eventName === "order.updated") { event.order_id = document.getElementById("whOrder").value.trim().toUpperCase(); event.status = document.getElementById("whStatus").value; }
+  else { event.sku = document.getElementById("whSku").value.trim().toUpperCase(); event.qty = parseInt(document.getElementById("whQty").value, 10); }
+  try {
+    const r = handleWebhook(event);
+    show(el, true, "Webhook applied: " + JSON.stringify(r, null, 2));
+  } catch (e) { show(el, false, "Webhook refused: " + e.message); }
+});
+state = freshState();
+renderTables();
+renderAudit();
+</script>
+</body>
+</html>
