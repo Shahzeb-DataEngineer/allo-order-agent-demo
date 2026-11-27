@@ -4,6 +4,20 @@ A small, local Python demo by Shahzeb Ali. It shows the reliable data
 layer and MCP-style tools behind an AI agent for a Saudi retailer:
 order status, re-orders, refunds, exchanges and stock checks.
 
+## Screenshots
+
+![Order lookup](docs/screenshots/order-lookup.png)
+
+Order lookup by ID and in plain text, answered from the database.
+
+![Refund and FAQ](docs/screenshots/refund-faq.png)
+
+An approved refund and a help article lookup, with no guessing.
+
+![Tests passing](docs/screenshots/tests-pass.png)
+
+The full test suite passing, 32 tests.
+
 ## What ALLO problem this maps to
 
 ALLO builds Arabic-first AI voice agents for Saudi retailers. Every
