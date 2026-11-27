@@ -12,6 +12,7 @@ refund or exchange that passes validation always writes an audit log
 row, so no state change is ever silent.
 """
 from .db import connect, get_order, log_audit, parse_ts, utc_now_iso
+from .faq import search_faq as _search_faq_docs
 
 
 class ToolError(ValueError):
@@ -224,6 +225,13 @@ def request_exchange(conn, order_id, old_sku, new_sku, reason, now_iso=None):
         "status": "approved",
         "created_at": now,
     }
+
+
+@tool("search_faq", "Search the local product help articles for returns, refunds, delivery, warranty and Salla or Zid orders. Returns the top matches with scores, or an empty list when nothing matches.")
+def search_faq(conn, query):
+    # The FAQ lookup needs no database connection. The conn argument
+    # is accepted so every tool has the same shape in the registry.
+    return _search_faq_docs(query)
 
 
 def list_tools():

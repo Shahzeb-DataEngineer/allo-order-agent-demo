@@ -29,6 +29,7 @@ from allo_demo.tools import (
     list_tools,
     request_exchange,
     request_refund,
+    search_faq,
 )
 
 DB_PATH = Path(__file__).parent / "demo.db"
@@ -47,6 +48,7 @@ def main():
     parser.add_argument("--old", help="old SKU for an exchange")
     parser.add_argument("--new", help="new SKU for an exchange")
     parser.add_argument("--tools", action="store_true", help="list the MCP-style tools")
+    parser.add_argument("--faq", help="search help articles, e.g. how do I return a TV?")
     parser.add_argument("--structured", help="turn one transcript line into structured data")
     parser.add_argument("--export", help="with --ask, append the structured record to this JSONL file")
     args = parser.parse_args()
@@ -76,6 +78,21 @@ def main():
         finally:
             conn.close()
         print(json.dumps(result, indent=2))
+        return 0
+
+    if args.faq:
+        conn = connect(DB_PATH)
+        try:
+            results = search_faq(conn, args.faq)
+        finally:
+            conn.close()
+        if not results:
+            print("No matching help article found for: %s" % args.faq)
+            return 0
+        for item in results:
+            print("[%s] %s (score %d)" % (item["id"], item["title"], item["score"]))
+            print(item["text"])
+            print()
         return 0
 
     if args.ask:

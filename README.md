@@ -28,15 +28,20 @@ This demo covers the backend side of that promise:
   `python demo.py --ask "..." --export transcript.jsonl` the record
   is appended to a JSONL file, one line per call, with the outcome
   included, so the whole call history is kept in order.
+- Help articles: a caller asks a policy question, the agent
+  searches a local FAQ first instead of guessing. See
+  `python demo.py --faq "how do I return a TV?"`. No LLM and no
+  network, the lookup is keyword scoring over 12 local articles.
 
 ## Architecture, in text
 
 ```
 Caller (text in this demo, voice in real life)
   -> agent.py, deterministic rule-based core, no LLM
-    -> tools.py, MCP-style tool registry, 5 tools
+    -> tools.py, MCP-style tool registry, 6 tools
       -> db.py, SQLite store, audit log on every write
         -> demo.db, customers, products, orders, refunds, exchanges
+  -> faq.py, local help articles, keyword search, no LLM
 ```
 
 The agent core is deliberately simple. It parses an order ID and a
@@ -70,6 +75,8 @@ work on silent data corruption:
    for example 2026-11-20T10:00:00Z. This follows the same rule as
    delta-rs PR 4866, which wrote TIMESTAMP partition values with an
    explicit UTC offset. No naive datetimes, no local time.
+7. The FAQ lookup never touches the orders database and never
+   invents an order ID.
 
 ## How to run
 
@@ -86,6 +93,7 @@ python3 -m venv .venv
 .venv/bin/python demo.py --exchange ORD-1008 --old ABAYA-NVY-L --new ABAYA-BLK-M --reason "wrong size"
 .venv/bin/python demo.py --customer CUST-01
 .venv/bin/python demo.py --tools
+.venv/bin/python demo.py --faq "how do I return a TV?"
 ```
 
 To run the tests:
@@ -105,12 +113,15 @@ so the out of stock exchange path can be shown.
 
 - `demo.py`: CLI entry point.
 - `allo_demo/db.py`: SQLite schema, seed data, UTC timestamp helpers.
-- `allo_demo/tools.py`: MCP-style tool registry, 5 tools, all validation.
+- `allo_demo/tools.py`: MCP-style tool registry, 6 tools, all validation.
 - `allo_demo/agent.py`: deterministic agent core and transcript parser.
+- `allo_demo/faq.py`: local help articles and keyword search, no LLM.
 - `tests/test_demo.py`: 21 tests, including order not found, refund
   amount mismatch, double refund prevention, exchange out of stock,
   transcript export to JSONL, the 14-day refund and exchange window
   and timezone format.
+- `tests/test_faq.py`: 6 tests for the FAQ lookup, including no
+  match and never inventing an order ID.
 
 ## Honest scope note
 
