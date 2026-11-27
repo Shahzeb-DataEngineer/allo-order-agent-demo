@@ -32,6 +32,10 @@ This demo covers the backend side of that promise:
   searches a local FAQ first instead of guessing. See
   `python demo.py --faq "how do I return a TV?"`. No LLM and no
   network, the lookup is keyword scoring over 12 local articles.
+- Store webhooks: Salla or Zid sends an order or stock update and
+  the demo applies it only after checking it. See
+  `python demo.py --webhook webhook.json`. A bad event changes
+  nothing and says why.
 
 ## Architecture, in text
 
@@ -42,6 +46,7 @@ Caller (text in this demo, voice in real life)
       -> db.py, SQLite store, audit log on every write
         -> demo.db, customers, products, orders, refunds, exchanges
   -> faq.py, local help articles, keyword search, no LLM
+  -> webhook.py, Salla and Zid order and stock updates
 ```
 
 The agent core is deliberately simple. It parses an order ID and a
@@ -75,8 +80,11 @@ work on silent data corruption:
    for example 2026-11-20T10:00:00Z. This follows the same rule as
    delta-rs PR 4866, which wrote TIMESTAMP partition values with an
    explicit UTC offset. No naive datetimes, no local time.
-7. The FAQ lookup never touches the orders database and never
-   invents an order ID.
+7. A webhook event is checked first: source must be salla or zid,
+   the order or SKU must exist, and the new status or stock must
+   be valid. A bad event writes nothing. An accepted event writes
+   one audit log row. The FAQ lookup never touches the orders
+   database and never invents an order ID.
 
 ## How to run
 
@@ -94,6 +102,7 @@ python3 -m venv .venv
 .venv/bin/python demo.py --customer CUST-01
 .venv/bin/python demo.py --tools
 .venv/bin/python demo.py --faq "how do I return a TV?"
+.venv/bin/python demo.py --webhook webhook.json
 ```
 
 To run the tests:
@@ -116,12 +125,16 @@ so the out of stock exchange path can be shown.
 - `allo_demo/tools.py`: MCP-style tool registry, 6 tools, all validation.
 - `allo_demo/agent.py`: deterministic agent core and transcript parser.
 - `allo_demo/faq.py`: local help articles and keyword search, no LLM.
+- `allo_demo/webhook.py`: Salla and Zid order and stock updates.
 - `tests/test_demo.py`: 21 tests, including order not found, refund
   amount mismatch, double refund prevention, exchange out of stock,
   transcript export to JSONL, the 14-day refund and exchange window
   and timezone format.
 - `tests/test_faq.py`: 6 tests for the FAQ lookup, including no
   match and never inventing an order ID.
+- `tests/test_webhook.py`: 5 tests for the webhook, including
+  invalid source, unknown order and bad payloads that change
+  nothing.
 
 ## Honest scope note
 

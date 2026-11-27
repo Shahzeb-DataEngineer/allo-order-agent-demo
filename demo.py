@@ -31,6 +31,7 @@ from allo_demo.tools import (
     request_refund,
     search_faq,
 )
+from allo_demo.webhook import handle_webhook
 
 DB_PATH = Path(__file__).parent / "demo.db"
 
@@ -49,6 +50,7 @@ def main():
     parser.add_argument("--new", help="new SKU for an exchange")
     parser.add_argument("--tools", action="store_true", help="list the MCP-style tools")
     parser.add_argument("--faq", help="search help articles, e.g. how do I return a TV?")
+    parser.add_argument("--webhook", help="apply a Salla or Zid webhook JSON file, e.g. webhook.json")
     parser.add_argument("--structured", help="turn one transcript line into structured data")
     parser.add_argument("--export", help="with --ask, append the structured record to this JSONL file")
     args = parser.parse_args()
@@ -93,6 +95,27 @@ def main():
             print("[%s] %s (score %d)" % (item["id"], item["title"], item["score"]))
             print(item["text"])
             print()
+        return 0
+
+    if args.webhook:
+        try:
+            with open(args.webhook, encoding="utf-8") as handle:
+                event = json.load(handle)
+        except FileNotFoundError:
+            print("Error: webhook file not found: %s" % args.webhook)
+            return 2
+        except json.JSONDecodeError as exc:
+            print("Error: webhook file is not valid JSON: %s" % exc)
+            return 2
+        conn = connect(DB_PATH)
+        try:
+            result = handle_webhook(conn, event)
+        except ToolError as exc:
+            print("Webhook refused: %s" % exc)
+            return 1
+        finally:
+            conn.close()
+        print(json.dumps(result, indent=2))
         return 0
 
     if args.ask:
